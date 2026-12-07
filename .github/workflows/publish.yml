@@ -4,36 +4,48 @@ name: Publish on PyPI
 on:
     push:
         tags:
-      # After vMajor.Minor.Patch _anything_ is allowed (without "/") !
             - v[0-9]+.[0-9]+.[0-9]+*
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: Existing release tag to publish
+                required: true
+                type: string
 
 jobs:
     publish:
         runs-on: ubuntu-latest
-        if: github.repository == 'nanotech-empa/aiidalab-widgets-empa'
-
-
+        if: github.repository == 'nanotech-empa/aiidalab-widgets-empa' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+        permissions:
+            contents: write
+        env:
+            RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         steps:
-            - name: Checkout code
-              uses: actions/checkout@v4
+            - name: Check release tag
+              run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([a-zA-Z0-9.-]+)?$ ]]'
 
-            - name: Set up Python
-              uses: actions/setup-python@v5
+            - uses: actions/checkout@v4
+              with:
+                  ref: refs/tags/${{ env.RELEASE_TAG }}
+                  persist-credentials: false
+
+            - uses: actions/setup-python@v5
               with:
                   python-version: '3.12'
 
-            - name: Install flit
-              run: pip install flit~=3.12
+            - name: Build the tagged wheel and source distribution
+              run: |
+                  python -m pip install build
+                  python -m build
 
-            - name: Build and publish
-              run: flit publish
-              env:
-                  FLIT_USERNAME: __token__
-                  FLIT_PASSWORD: ${{ secrets.PYPI_TOKEN }}
-
-            - uses: softprops/action-gh-release@v0.1.14
-              name: Create release
+            - name: Publish distributions on PyPI
+              uses: pypa/gh-action-pypi-publish@release/v1
               with:
-                  files: |
-                      dist/*
+                  password: ${{ secrets.PYPI_TOKEN }}
+
+            - name: Create GitHub release
+              uses: softprops/action-gh-release@v2
+              with:
+                  tag_name: ${{ env.RELEASE_TAG }}
+                  files: dist/*
                   generate_release_notes: true
